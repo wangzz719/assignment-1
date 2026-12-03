@@ -6,19 +6,21 @@ supply only their own tools and tool executors.
 
 from __future__ import annotations
 
-from copy import deepcopy
 import json
 import logging
 import math
 import os
+import re
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+import yaml
 from dotenv import load_dotenv
 from openai import OpenAI
 
-from assignment.env import Environment
 from assignment.agent.tools import INVOKE_SKILL_TOOL
+from assignment.env import Environment
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -60,7 +62,9 @@ def format_tool_output(output: dict[str, Any]) -> str:
 def rough_message_tokens(messages: list[dict[str, Any]]) -> int:
     """Estimate prompt tokens without a provider-specific tokenizer."""
 
-    serialized = json.dumps(messages, ensure_ascii=False, separators=(",", ":"))
+    serialized = json.dumps(
+        messages, ensure_ascii=False, separators=(",", ":")
+    )
     return max(1, math.ceil(len(serialized) / 4))
 
 
@@ -93,7 +97,9 @@ class Agent:
         try:
             max_retries = int(os.environ.get("OPENAI_MAX_RETRIES", "5"))
         except ValueError as exc:
-            raise RuntimeError("OPENAI_MAX_RETRIES must be an integer.") from exc
+            raise RuntimeError(
+                "OPENAI_MAX_RETRIES must be an integer."
+            ) from exc
         if max_retries < 0:
             raise RuntimeError("OPENAI_MAX_RETRIES must be non-negative.")
 
@@ -106,8 +112,13 @@ class Agent:
         self.logs_save_path = logs_save_path
         self.step_limit = step_limit
         self.auto_stop_environment = auto_stop_environment
-        if compact_threshold_tokens is not None and compact_threshold_tokens <= 0:
-            raise ValueError("compact_threshold_tokens must be positive or None")
+        if (
+            compact_threshold_tokens is not None
+            and compact_threshold_tokens <= 0
+        ):
+            raise ValueError(
+                "compact_threshold_tokens must be positive or None"
+            )
         if (
             compaction_keep_recent_steps is not None
             and compaction_keep_recent_steps < 1
@@ -142,9 +153,13 @@ class Agent:
         self.finished = False
         self.steps_taken = 0
 
-        self.skills_path = Path(skills_path) if skills_path is not None else None
+        self.skills_path = (
+            Path(skills_path) if skills_path is not None else None
+        )
         self.skills: dict[str, dict[str, str]] = (
-            self.load_skills(self.skills_path) if self.skills_path is not None else {}
+            self.load_skills(self.skills_path)
+            if self.skills_path is not None
+            else {}
         )
 
         if self.skills:
@@ -152,6 +167,17 @@ class Agent:
 
         # TODO(1.1.a): Add machinery to maintain agent state as it takes actions
         # and observes the results.
+        # Subclasses set their prompts after this initializer returns.
+        self.system_prompt = (
+            "<system_information>\n"
+            f'{{\n"machine": "{self.env.machine}",\n'
+            f'"release": "{self.env.release}",\n'
+            f'"system": "{self.env.system}",\n'
+            f'"version": "{self.env.version}"}}\n'
+            "</system_information>"
+        )
+
+        self.messages: list[dict[str, Any]] = []
 
     def load_skills(self, skills_path: Path) -> dict[str, dict[str, str]]:
         """Load the skill folders exposed to this agent."""
@@ -164,7 +190,63 @@ class Agent:
         # ``content`` of the skill file for ``invoke_skill``. Reject duplicate
         # names and malformed or missing frontmatter with a clear
         # ``ValueError``.
-        raise NotImplementedError
+        skills = {}
+
+        if not os.path.isdir(skills_path):
+            raise ValueError(f"skills_path {skills_path} is not a directory.")
+
+        for entry in os.listdir(skills_path):
+            entry_path = os.path.join(skills_path, entry)
+            if not os.path.isdir(entry_path):
+                continue
+
+            skill_md = os.path.join(entry_path, "SKILL.md")
+            if not os.path.isfile(skill_md):
+                raise ValueError(f"Missing SKILL.md in {entry_path}")
+
+            with open(skill_md, "r", encoding="utf-8") as f:
+                content = f.read()
+
+            fm_pattern = r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)"
+            match = re.match(fm_pattern, content, re.DOTALL)
+            if not match:
+                raise ValueError(f"Invalid skill frontmatter: {skill_md}")
+
+            frontmatter_text = match.group(1)
+            if not frontmatter_text.strip():
+                raise ValueError(f"Empty skill frontmatter: {skill_md}")
+
+            try:
+                metadata = yaml.safe_load(frontmatter_text.strip())
+            except yaml.YAMLError as exc:
+                raise ValueError(f"Invalid YAML in {skill_md}: {exc}")
+
+            if not isinstance(metadata, dict):
+                raise ValueError(f"Frontmatter must be a mapping: {skill_md}")
+
+            skill_name = metadata.get("name", "")
+            if not skill_name.strip() or not isinstance(skill_name, str):
+                raise ValueError(
+                    f"name must be a non-empty string: {skill_md}"
+                )
+            skill_name = skill_name.strip()
+
+            description = metadata.get("description", "")
+            if not description.strip() or not isinstance(description, str):
+                raise ValueError(
+                    f"description must be a non-empty string: {skill_md}"
+                )
+            description = description.strip()
+
+            if skill_name in skills:
+                raise ValueError(f"Duplicate skill name: {skill_name}")
+
+            skills[skill_name] = {
+                "metadata": f"name: {skill_name}, description: {description}",
+                "content": content,
+            }
+
+        return skills
 
     def query_language_model(self) -> dict[str, Any]:
         """Send one tool-enabled Chat Completions request and normalize it."""
@@ -227,7 +309,12 @@ class Agent:
 
         # You want to be careful about which attributes of the class you modify
         # here as they may also be handled by the subclasses.
-        raise NotImplementedError
+
+        return [
+            {"role": "system", "content": self.system_prompt},
+            {"role": "user", "content": self.task_prompt},
+            *self.messages,
+        ]
 
     def estimate_active_prompt_tokens(self) -> int:
         """Estimate the next prompt, calibrated by the provider's latest usage."""
@@ -265,9 +352,35 @@ class Agent:
         # with all linked tool observations. The resulting summary should change
         # what `build_prompt` emits, and reduce the length of the prompt.
 
-        raise NotImplementedError
+        # raise NotImplementedError
 
         compaction_prompt = []
+
+        keep_messages = []
+        assistant_indices = [index for index, message in enumerate(self.messages) if message.get("role") == "assistant"]
+
+        cut = assistant_indices[-self.compaction_keep_recent_steps]
+
+        keep_messages.extend(self.messages[cut:])
+
+        system_prompt = {
+            "role": "system",
+            "content": (
+                "You are a conversation summarization assistant."
+                "Please condense the following dialogue into a concise and fact-based working memory that"
+                "preserves the objective, commands, edits, concrete results, failed approaches, tests, blockers, and next action."
+            ),
+        }
+
+        compaction_prompt.append(system_prompt)
+        compaction_prompt.append(
+            {
+                "role": "user",
+                "content": self.task_prompt,
+            }
+        )
+
+        compaction_prompt.extend(self.messages[:cut])
 
         ### Do not modify this section ###
         compaction_response = self.client.chat.completions.create(
@@ -281,6 +394,9 @@ class Agent:
         # Use `compaction_response` to update what `build_prompt` emits, but
         # DO NOT modify the object itself. Let the method return it unchanged.
 
+        self.messages = [self.process_response(compaction_response)]
+
+        self.messages.extend(keep_messages)
         ### Do not modify this section ###
         return compaction_prompt, compaction_response.model_dump(mode="json")
         ##################################
@@ -292,7 +408,10 @@ class Agent:
             return False
 
         # Context too short to compact yet
-        if self.estimate_active_prompt_tokens() < self.compact_threshold_tokens:
+        if (
+            self.estimate_active_prompt_tokens()
+            < self.compact_threshold_tokens
+        ):
             return False
 
         prompt_before = deepcopy(self.build_prompt())
@@ -320,7 +439,7 @@ class Agent:
         return True
 
     def run(self) -> None:
-        """Run ReAct steps, always saving the trajectory and stopping Modal."""
+        """Run ReAct steps, always saving the trajectory and stopping the environment."""
 
         try:
             # TODO(1.2) Run the ReAct loop. Orchestrate the sequence of
@@ -330,13 +449,24 @@ class Agent:
             # step. Ensure you identify when the agent has completed the task
             # by setting `Agent.finished`. If the agent exceeds the
             # `step_limit`, raise `StepLimitError`.
+            while not self.finished:
+                if self.steps_taken >= self.step_limit:
+                    raise StepLimitError(
+                        f"Agent did not finish within {self.step_limit} model calls."
+                    )
 
-            # TODO(2.2) Call `maybe_compact_context()` before each new action
-            # request in your shared loop. It already estimates active tokens
-            # and handles the threshold, and tracks compaction events for
-            # logging.
+                # TODO(2.2) Call `maybe_compact_context()` before each new action
+                # request in your shared loop. It already estimates active tokens
+                # and handles the threshold, and tracks compaction events for
+                # logging.
+                self.maybe_compact_context()
 
-            raise NotImplementedError
+                message = self.query_language_model()
+                self.messages.append(message)
+                tool_calls = message.get("tool_calls") or []
+                if tool_calls:
+                    observations = self.execute_tool_calls(tool_calls)
+                    self.messages.extend(observations)
         finally:
             # This block is provided infrastructure. Do not modify it: a
             # trajectory is required even when a run fails.

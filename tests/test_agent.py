@@ -8,12 +8,11 @@ positions, so that any reasonable message layout passes.
 """
 
 import json
-from pathlib import Path
 import re
 import string
+from pathlib import Path
 
 import pytest
-
 from openai.types.chat import ChatCompletion
 
 from assignment.agent import CodeAgent, StepLimitError
@@ -55,7 +54,12 @@ class FakeEnvironment:
     """Stands in for `Environment`, recording commands instead of running them."""
 
     cwd = "/testbed"
-    system, release, version, machine = "Linux", "6.1.0-21-cloud-amd64", "#1 SMP", "x86_64"
+    system, release, version, machine = (
+        "Linux",
+        "6.1.0-21-cloud-amd64",
+        "#1 SMP",
+        "x86_64",
+    )
 
     def __init__(self):
         self.commands = []
@@ -127,7 +131,9 @@ def make_completion(message: dict) -> ChatCompletion:
             "object": "chat.completion",
             "created": 0,
             "model": "gpt-4.1",
-            "choices": [{"index": 0, "finish_reason": "tool_calls", "message": message}],
+            "choices": [
+                {"index": 0, "finish_reason": "tool_calls", "message": message}
+            ],
         }
     )
 
@@ -173,29 +179,44 @@ def make_agent(monkeypatch, tmp_path):
 
 def test_prompt_carries_task_action_and_result(make_agent):
     """The second step's prompt holds the task, the action, and the tool result."""
-    agent, calls = make_agent([make_action(call_id, command) for call_id, command in ACTIONS[:2]])
+    agent, calls = make_agent(
+        [make_action(call_id, command) for call_id, command in ACTIONS[:2]]
+    )
 
     with pytest.raises(StepLimitError):
         agent.run()
 
     first_id, first_command = ACTIONS[0]
     second_step = as_text(calls[1]["messages"])
-    assert TASK in second_step, "the task statement should still be in the prompt"
-    assert first_command in second_step, "the action the agent took should be in the prompt"
-    assert OUTPUTS[first_command] in second_step, "the tool result should be in the prompt"
-    assert first_id in second_step, "the result should be tied to the call it answers"
+    assert TASK in second_step, (
+        "the task statement should still be in the prompt"
+    )
+    assert first_command in second_step, (
+        "the action the agent took should be in the prompt"
+    )
+    assert OUTPUTS[first_command] in second_step, (
+        "the tool result should be in the prompt"
+    )
+    assert first_id in second_step, (
+        "the result should be tied to the call it answers"
+    )
 
 
 def test_long_observation_is_truncated(make_agent):
     """A 26,000 character file reaches the next prompt in truncated form."""
     agent, calls = make_agent(
-        [make_action("call_cat", LONG_FILE_COMMAND), make_action("call_ls", "ls -la")]
+        [
+            make_action("call_cat", LONG_FILE_COMMAND),
+            make_action("call_ls", "ls -la"),
+        ]
     )
 
     with pytest.raises(StepLimitError):
         agent.run()
 
-    assert LONG_FILE_COMMAND in agent.env.commands, "the file should have been read"
+    assert LONG_FILE_COMMAND in agent.env.commands, (
+        "the file should have been read"
+    )
 
     second_step = as_text(calls[1]["messages"])
     match = HEAD_TO_TAIL.search(second_step)
@@ -209,7 +230,9 @@ def test_long_observation_is_truncated(make_agent):
     )
 
 
-def test_context_compaction_summarizes_old_steps_and_keeps_recent_tool_pair(make_agent):
+def test_context_compaction_summarizes_old_steps_and_keeps_recent_tool_pair(
+    make_agent,
+):
     """Compaction replaces old raw context but preserves a valid recent step."""
 
     actions = [
@@ -288,7 +311,10 @@ def test_skill_catalog_lists_names_without_skill_bodies(monkeypatch, tmp_path):
     )
 
     prompt = as_text(agent.build_prompt())
-    assert "submit-task" in prompt, "the skill catalog should name the available skill"
+    print(prompt)
+    assert "submit-task" in prompt, (
+        "the skill catalog should name the available skill"
+    )
     assert "patch.txt" not in prompt, (
         "the skill's body should not be in the prompt before the skill is invoked"
     )
@@ -296,7 +322,9 @@ def test_skill_catalog_lists_names_without_skill_bodies(monkeypatch, tmp_path):
 
 def test_step_limit_raises(make_agent):
     """A run that never finishes stops after exactly step_limit model calls."""
-    agent, calls = make_agent([make_action(call_id, command) for call_id, command in ACTIONS])
+    agent, calls = make_agent(
+        [make_action(call_id, command) for call_id, command in ACTIONS]
+    )
     step_limit = agent.step_limit
 
     with pytest.raises(StepLimitError):
@@ -313,7 +341,9 @@ def test_malformed_arguments_are_not_executed(make_agent):
     Reaching the step limit, rather than a JSONDecodeError, is what shows the
     agent handled the bad arguments instead of propagating them.
     """
-    agent, _ = make_agent([make_raw_action("call_bad", "execute", "{not json")])
+    agent, _ = make_agent(
+        [make_raw_action("call_bad", "execute", "{not json")]
+    )
 
     with pytest.raises(StepLimitError):
         agent.run()
@@ -323,7 +353,9 @@ def test_malformed_arguments_are_not_executed(make_agent):
 
 def test_unknown_tool_is_not_executed(make_agent):
     """A call to a tool the agent does not have runs nothing and does not crash."""
-    agent, _ = make_agent([make_action("call_unknown", "ls -la", name="not_a_tool")])
+    agent, _ = make_agent(
+        [make_action("call_unknown", "ls -la", name="not_a_tool")]
+    )
 
     with pytest.raises(StepLimitError):
         agent.run()

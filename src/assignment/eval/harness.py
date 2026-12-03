@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import logging
 import re
@@ -10,10 +9,9 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
-from assignment.task import Task
 from assignment.env import Environment
-from assignment.eval.instances import Instance, published_images
-from assignment.utils.image import build_testbed_image
+from assignment.task import Task
+from assignment.utils.testbed import LocalTestbed
 
 logger = logging.getLogger(__name__)
 
@@ -117,32 +115,25 @@ class Report:
         lines.append(f"\nRESOLVED: {'yes' if self.resolved else 'no'}")
         return "\n".join(lines)
 
-# SWE-bench images install the repository under test into a conda environment
-# named `testbed`. The image's default `python` is conda's base environment,
-# which has neither pytest nor the repository, so the interpreter has to be
-# named explicitly rather than relying on PATH.
-TESTBED_PYTHON = "/opt/miniconda3/envs/testbed/bin/python"
-
 # Django does not use pytest: its runner prints one line per test, as
 # `name (dotted.Case) ... ok`, with the status at the end. FAIL and ERROR are
 # also re-reported further down as `FAIL: name`.
 _DJANGO_LINE = re.compile(r"^(.+?) \.\.\. (ok|OK|FAIL|ERROR|skipped.*)$", re.MULTILINE)
 _DJANGO_HEADER = re.compile(r"^(FAIL|ERROR): (\S+(?: \(\S+\))?)$", re.MULTILINE)
 
+def _django_test_id(test: str) -> str:
+    """Normalize Python 3.11+ unittest names to the vendored grading ids."""
+    test = test.strip()
+    match = re.fullmatch(r"(\S+) \((.+)\)", test)
+    if match:
+        name, qualified = match.groups()
+        suffix = "." + name
+        if qualified.endswith(suffix):
+            return f"{name} ({qualified[:-len(suffix)]})"
+    return test
+
 def find_testbed_python(env: Environment) -> str:
-    """The interpreter that has the repository under test installed.
-
-    Args:
-        env: A running sandbox.
-
-    Returns:
-        `TESTBED_PYTHON` when the conda environment is present, otherwise
-        whatever `python` resolves to on PATH.
-    """
-    if env.execute(f"test -x {TESTBED_PYTHON}")["returncode"] == 0:
-        return TESTBED_PYTHON
-
-    logger.warning("%s not found; falling back to python on PATH", TESTBED_PYTHON)
+    """LocalTestbed puts its own virtualenv's Python first on PATH."""
     return "python"
 
 def parse_django_report(output: str) -> dict[str, TestStatus]:
@@ -152,7 +143,7 @@ def parse_django_report(output: str) -> dict[str, TestStatus]:
         output: Combined stdout and stderr of the test command.
 
     Returns:
-        A mapping of test id to status, keyed as Django prints it, for example
+        A mapping of test id to status, normalized to the course ids, for example
         `test_f_expression (queries.test_bulk_update.BulkUpdateTests)`.
     """
     statuses = {
@@ -165,14 +156,14 @@ def parse_django_report(output: str) -> dict[str, TestStatus]:
 
     for test, outcome in _DJANGO_LINE.findall(output):
         if outcome.startswith("skipped"):
-            results[test.strip()] = TestStatus.SKIPPED
+            results[_django_test_id(test)] = TestStatus.SKIPPED
         else:
-            results[test.strip()] = statuses[outcome]
+            results[_django_test_id(test)] = statuses[outcome]
 
     # A test whose line was interrupted by other output never matched above, but
     # Django repeats every failure in a `FAIL: <test>` header further down.
     for outcome, test in _DJANGO_HEADER.findall(output):
-        results[test.strip()] = statuses[outcome]
+        results[_django_test_id(test)] = statuses[outcome]
 
     return results
 
@@ -194,11 +185,8 @@ def parse_pytest_report(output: str) -> dict[str, TestStatus]:
     return {test: TestStatus(status) for status, test in _SUMMARY_LINE.findall(output)}
 
 def _write_remote_file(env: Environment, content: str, remote_path: str) -> None:
-    """Put a local string on the sandbox filesystem without quoting hazards."""
-    encoded = base64.b64encode(content.encode()).decode()
-    result = env.execute(f"echo {encoded} | base64 -d > {remote_path}")
-    if result["returncode"] != 0:
-        raise RuntimeError(f"Could not write {remote_path}: {result['stderr'].strip()}")
+    """Write into the temporary testbed without a shell or quoting hazards."""
+    env.local_path(remote_path).write_text(content)
 
 def _apply_patch(env: Environment, patch: str, remote_path: str) -> tuple[bool, str]:
     """Apply a unified diff inside the testbed.
@@ -232,8 +220,7 @@ def _grade(
 ) -> Report:
     """Apply the patches in a running testbed, run the tests, and fill in `report`.
 
-    Shared by both entry points, so a locally built testbed and a prebuilt
-    SWE-bench image are graded by exactly the same rules.
+    Shared by local tasks and SWE-bench checkouts, using the same grading rules.
 
     The order matters and mirrors SWE-bench: the candidate patch goes on first,
     against a repository that has never seen the graded test, and the test patch
@@ -276,31 +263,6 @@ def _grade(
     }
     return report
 
-def resolve_image(spec, task: Task | None, strict: bool):
-    """The image to grade in: published when one exists, otherwise built.
-
-    Args:
-        spec: The evaluation being run, consulted for its `task_id`.
-        task: The task to build from, required when nothing is published.
-        strict: Passed to the build; refuses a checkout off the base commit.
-
-    Returns:
-        A published image name, or a `modal.Image` built from the task.
-
-    Raises:
-        ValueError: If no image is published and no task was given to build.
-    """
-    published = published_images().get(spec.task_id)
-    if published:
-        logger.info("Using published image for %s: %s", spec.task_id, published)
-        return published
-
-    if task is None:
-        raise ValueError(
-            f"{spec.task_id!r} has no published image, so a task is needed to build one."
-        )
-    return build_testbed_image(task, strict=strict)
-
 def evaluate(
     spec,
     patch: str | None = None,
@@ -308,11 +270,10 @@ def evaluate(
     timeout: float = 600,
     strict: bool = True,
 ) -> Report:
-    """Build or fetch the testbed, apply a candidate patch, and grade it.
+    """Prepare a local testbed, apply a candidate patch, and grade it.
 
-    Handles both kinds of evaluation. A vendored SWE-bench instance names an
-    image that already exists; a local task is built from its Dockerfile, with
-    its checkout verified against the base commit first.
+    Local tasks are cloned from their checked source; vendored SWE-bench
+    instances fetch their pinned upstream commit. Each gets its own virtualenv.
 
     The order matters and mirrors SWE-bench: the candidate patch goes on first,
     against a repository that has never seen the graded test, and the test patch
@@ -327,8 +288,8 @@ def evaluate(
             one without is run as written.
         patch: A unified diff to apply before testing. None runs the unmodified
             base commit, the baseline every agent starts from.
-        task: The task to build an image from. Only needed when the spec has no
-            published image.
+        task: Local source task. Required for an EvaluationSpec; an Instance
+            carries its own upstream repository and commit.
         timeout: Seconds allowed for the test command.
         strict: Refuse to build when the local checkout does not match the
             task's base commit, which would silently invalidate the result.
@@ -338,16 +299,17 @@ def evaluate(
         the report rather than raised.
 
     Raises:
-        ValueError: If `task` is given but describes a different task than the
-            spec, or if no image is available and none can be built.
+        ValueError: If `task` describes a different task than the spec, or the
+            SWE-bench repository has no supported local setup.
     """
     if task is not None and spec.task_id != task.id:
         raise ValueError(f"Evaluation is for {spec.task_id!r}, not task {task.id!r}.")
+    if task is None and isinstance(spec, EvaluationSpec):
+        raise ValueError("Pass a task to prepare a local EvaluationSpec testbed.")
 
     report = Report(task_id=spec.task_id, patch_applied=patch is None)
-    image = resolve_image(spec, task, strict)
-
-    with Environment(image=image, cwd=spec.cwd, runtime_timeout=timeout) as env:
+    with LocalTestbed(task, instance=spec if task is None else None,
+                      strict=strict, runtime_timeout=timeout) as env:
         # Only substituted when the command asks for it, so a spec that names
         # its own interpreter keeps it.
         test_cmd = spec.test_cmd

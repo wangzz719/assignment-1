@@ -1,4 +1,4 @@
-"""Grade a patch against a SWE-bench instance, in its published image.
+"""Grade a patch against a SWE-bench instance in a local virtualenv.
 
     # check a patch the agent produced
     uv run python scripts/evaluate_swebench.py django__django-15368 \
@@ -7,8 +7,8 @@
     # baseline: with no patch the FAIL_TO_PASS tests should still fail
     uv run python scripts/evaluate_swebench.py django__django-15368
 
-Nothing is built or fetched. The instance's image is published, and its tests
-and issue text are vendored under `tasks/swebench/`.
+The pinned upstream commit is fetched from GitHub. Tests and issue text are
+vendored under `tasks/swebench/`; no container runtime is required.
 """
 
 import argparse
@@ -17,7 +17,8 @@ import sys
 from pathlib import Path
 
 from assignment.eval.harness import evaluate
-from assignment.eval.instances import available, load as load_instance
+from assignment.eval.instances import available
+from assignment.eval.instances import load as load_instance
 
 
 def main() -> int:
@@ -38,8 +39,6 @@ def main() -> int:
 
     instance = load_instance(args.instance_id)
     patch = args.patch.read_text() if args.patch else None
-
-    print(patch)
 
     report = evaluate(instance, patch=patch, timeout=args.timeout)
     print(report.summary())

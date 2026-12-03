@@ -1,9 +1,8 @@
 """The SWE-bench instances this repository evaluates against.
 
-Both are vendored under `tasks/swebench/`: the issue text, the test patch, the
-graded test ids, and the published image name. Nothing is fetched at run time,
-so evaluation works offline and cannot drift when the upstream dataset or its
-serving API changes.
+Metadata is vendored under `tasks/swebench/`: the issue text, test patch, graded
+test ids and original image name. Local evaluation fetches the pinned upstream
+Git commit; it does not fetch or run the image.
 
 Adding an instance means adding a directory here, not reaching for a dataset.
 """
@@ -24,9 +23,8 @@ class Instance:
         instance_id: The benchmark's id, for example `django__django-15368`.
         repo: Upstream repository the issue belongs to.
         version: Repository version, which fixes how its tests are run.
-        base_commit: The commit the published image is built at.
-        image: The published evaluation image, already holding the repository
-            with its dependencies installed.
+        base_commit: The upstream commit to check out.
+        image: Original course image metadata, unused by the local runtime.
         framework: Which runner the repository uses, `django` or `pytest`. It
             selects both the test command and the output parser.
         test_cmd: The command to run, with `{python}` where the interpreter goes.
@@ -83,8 +81,7 @@ class Instance:
 def published_images() -> dict[str, str]:
     """Task id to published image, for every instance that ships one.
 
-    `evaluate` consults this before building: an instance listed here already
-    has an image on Docker Hub, so nothing needs to be built from source.
+    Retained as metadata for external callers; local evaluation does not use it.
     """
     return {name: load(name).image for name in available()}
 

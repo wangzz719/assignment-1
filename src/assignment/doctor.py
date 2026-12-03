@@ -1,18 +1,17 @@
-"""Validate local assignment configuration without launching a Modal sandbox."""
+"""Validate local tools, task source and inference configuration."""
 
 from __future__ import annotations
 
 import argparse
 import os
+import shutil
 from urllib.parse import urlparse
 
 import httpx
 from dotenv import load_dotenv
-from modal.config import Config
 
 from assignment.task import Task
 from assignment.utils.image import SourceMismatch, verify_source
-
 
 TASKS = ("tasks/chess-terminal-move",)
 PLACEHOLDERS = ("replace-", "course-key", "<", ">")
@@ -45,11 +44,11 @@ def main() -> int:
         except (FileNotFoundError, SourceMismatch, ValueError) as exc:
             failures.append(f"{task_path}: {exc}")
 
-    modal_config = Config()
-    if modal_config.get("token_id") and modal_config.get("token_secret"):
-        print("[ok] Modal credentials are configured")
-    else:
-        failures.append("Modal credentials are missing; run `uv run modal setup`")
+    for tool in ("uv", "git", "bash"):
+        if shutil.which(tool):
+            print(f"[ok] local tool: {tool}")
+        else:
+            failures.append(f"Missing local tool: {tool}")
 
     api_key = _configured("OPENAI_API_KEY")
     base_url = _configured("OPENAI_BASE_URL")
@@ -101,9 +100,9 @@ def main() -> int:
     if failures:
         for failure in failures:
             print(f"[error] {failure}")
-        print("Configuration is not ready; no Modal sandbox was launched.")
+        print("Configuration is not ready.")
         return 1
-    print("Assignment configuration is ready; no Modal sandbox was launched.")
+    print("Local assignment configuration is ready.")
     return 0
 
 

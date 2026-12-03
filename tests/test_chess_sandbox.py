@@ -1,26 +1,18 @@
-"""Billable integration test for the chess server hosted in a Modal sandbox."""
+"""Integration test for the chess server hosted on localhost."""
 
-import modal
 import pytest
 
 from assignment.chess_sandbox import ChessSandbox, IllegalMove
 
 
-pytestmark = pytest.mark.modal
-
-def running_sandboxes(app: modal.App) -> list[modal.Sandbox]:
-    return [sandbox for sandbox in modal.Sandbox.list(app_id=app.app_id) if sandbox.poll() is None]
-
-
-def test_chess_app_is_playable_through_modal_tunnel():
-    app = modal.App.lookup("swe-rex", create_if_missing=True)
-    assert not running_sandboxes(app), "Another swe-rex sandbox is already running."
-
-    # This public test verifies the tunnel and API infrastructure without
-    # depending on the intentionally broken engine search. The private grader
-    # applies a candidate patch before exercising successful moves.
-    with ChessSandbox() as sandbox:
-        assert len(running_sandboxes(app)) == 1
+def test_chess_app_is_playable_locally():
+    # Port 0 avoids conflicts with a chess server the user already has running.
+    with ChessSandbox(port=0) as sandbox:
+        root = sandbox._testbed.root
+        server = sandbox._server
+        assert sandbox.is_alive()
+        assert sandbox.server_url == f"http://127.0.0.1:{sandbox.port}"
+        assert sandbox.client.get("/health").json() == {"status": "ok"}
 
         current = sandbox.state()
         assert current["turn"] == "white"
@@ -29,6 +21,11 @@ def test_chess_app_is_playable_through_modal_tunnel():
         with pytest.raises(IllegalMove):
             sandbox.play("e2e5")
 
+        played = sandbox.play("e2e4")
+        assert played["human_move"] == "e2e4"
+        assert played["engine_move"]
         assert sandbox.reset()["history"] == []
 
-    assert not running_sandboxes(app), "Chess sandbox was not terminated after the test."
+    assert not sandbox.is_alive()
+    assert server is not None and server.poll() is not None
+    assert not root.exists()
