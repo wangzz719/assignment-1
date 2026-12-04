@@ -13,10 +13,10 @@ from assignment.agent.base import (
     Agent,
 )
 from assignment.agent.chess_tools import (
+    CHESS_PORT,
     _game_state,
     _invoke_skill,
     _play_move,
-    CHESS_PORT,
     _run_python,
     _simulate_move,
 )
@@ -26,12 +26,12 @@ from assignment.agent.tools import (
     RUN_PYTHON_TOOL,
     SIMULATE_MOVE_TOOL,
 )
+from assignment.env import Environment
 from assignment.prompts import (
     CHESS_AGENT_NO_LEGAL_MOVES_PROMPT_TEMPLATE,
     CHESS_AGENT_SYSTEM_PROMPT_TEMPLATE,
     PROGRAMMATIC_CHESS_PROMPT,
 )
-from assignment.env import Environment
 
 
 def format_chess_state(
@@ -49,7 +49,8 @@ def format_chess_state(
     recent_history = state.get("history", [])[-8:]
     history = (
         " ".join(
-            f"{item.get('ply', '?')}:{item.get('san', '?')}" for item in recent_history
+            f"{item.get('ply', '?')}:{item.get('san', '?')}"
+            for item in recent_history
         )
         or "(none)"
     )
@@ -107,6 +108,7 @@ class ChessAgent(Agent):
         )
 
         # TODO(Part 3): Register the play_move tool schema from tools.py.
+        self.tools.append(PLAY_MOVE_TOOL)
 
         if programmatic_tools:
             self.tools.append(RUN_PYTHON_TOOL)
@@ -136,13 +138,17 @@ class ChessAgent(Agent):
         self.system_prompt = prompt_template.render()
         if programmatic_tools:
             self.system_prompt += "\n\n" + PROGRAMMATIC_CHESS_PROMPT
+
         if self.skills:
-            catalog = "\n".join(skill["metadata"] for skill in self.skills.values())
+            catalog = "\n".join(
+                skill["metadata"] for skill in self.skills.values()
+            )
             self.system_prompt += (
                 "\n\nReusable skills are available. Call `invoke_skill` with a "
                 "skill's name to load its instructions, and follow them in place "
                 f"of your default approach.\n\n<skills>\n{catalog}\n</skills>\n"
             )
+
         opening_instruction = (
             "Choose one move from legal_moves and call play_move."
             if include_legal_moves
@@ -156,7 +162,9 @@ class ChessAgent(Agent):
     def format_state(self, state: dict[str, Any]) -> str:
         """Format a state according to this run's observation condition."""
 
-        return format_chess_state(state, include_legal_moves=self.include_legal_moves)
+        return format_chess_state(
+            state, include_legal_moves=self.include_legal_moves
+        )
 
     def execute_tool_calls(
         self, tool_calls: list[dict[str, Any]]
@@ -175,6 +183,145 @@ class ChessAgent(Agent):
         # 5. Turn malformed, unknown, rejected, or extra parallel calls into
         #    recoverable <chess_error> observations instead of crashing.
 
-        # TODO(Part 3.3-4): add cases for simulate_move and run_python, with
-        # linked observations and recoverable errors, just like the old tool.
-        raise NotImplementedError
+        name_to_tool = {tool["function"]["name"]: tool for tool in self.tools}
+        observations = []
+
+        for tool_call in tool_calls:
+            tool_name = tool_call["function"]["name"]
+            call_id = tool_call["id"]
+            if self.finished:
+                observations.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "content": "Task already submitted; this call was not executed.",
+                    }
+                )
+                continue
+
+            if tool_name not in name_to_tool:
+                observations.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "name": tool_name,
+                        "content": "Tool not found.",
+                    }
+                )
+                continue
+
+            if tool_name == "play_move":
+                response = _play_move(
+                    self.chess_client, tool_call["function"]["arguments"]
+                )
+
+                if "chess_error" in response:
+                    observations.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call_id,
+                            "name": tool_name,
+                            "content": response,
+                        }
+                    )
+                    continue
+
+                state = json.loads(response)
+                content = self.format_state(state)
+                observations.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "name": tool_name,
+                        "content": content,
+                    }
+                )
+
+                self.last_state = state
+                self.finished = bool(state.get("game_over"))
+                continue
+
+            if tool_name == "invoke_skill":
+                response = _invoke_skill(
+                    self.skills, tool_call["function"]["arguments"]
+                )
+
+                if "chess_error" in response:
+                    observations.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call_id,
+                            "name": tool_name,
+                            "content": response,
+                        }
+                    )
+                    continue
+
+                observations.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "name": tool_name,
+                        "content": response,
+                    }
+                )
+                continue
+
+            # TODO(Part 3.3-4): add cases for simulate_move and run_python, with
+            # linked observations and recoverable errors, just like the old tool.
+            # raise NotImplementedError
+            if tool_name == "run_python":
+                response = _run_python(
+                    self.env,
+                    self.python_sandbox_port,
+                    tool_call["function"]["arguments"],
+                )
+
+                if "chess_error" in response:
+                    observations.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call_id,
+                            "name": tool_name,
+                            "content": response,
+                        }
+                    )
+                    continue
+
+                observations.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "name": tool_name,
+                        "content": response,
+                    }
+                )
+                continue
+
+            if tool_name == "simulate_move":
+                response = _simulate_move(
+                    self.chess_client, tool_call["function"]["arguments"]
+                )
+
+                if "chess_error" in response:
+                    observations.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call_id,
+                            "name": tool_name,
+                            "content": response,
+                        }
+                    )
+                    continue
+
+                observations.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "name": tool_name,
+                        "content": response,
+                    }
+                )
+                continue
+
+        return observations

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import json
+import subprocess
 from typing import Any
 
 import httpx
@@ -30,7 +31,9 @@ def _request_state(
         ) from exc
     if response.status_code >= 400:
         detail = (
-            payload.get("detail", payload) if isinstance(payload, dict) else payload
+            payload.get("detail", payload)
+            if isinstance(payload, dict)
+            else payload
         )
         raise ValueError(str(detail))
     if not isinstance(payload, dict):
@@ -52,7 +55,38 @@ def _simulate_move(client: httpx.Client, arguments: str) -> str:
     # JSON arguments, arguments that are not an object, a missing or
     # non-string fen, a non-string move, a position or move the server rejects,
     # and a transport failure.
-    raise NotImplementedError
+    # raise NotImplementedError
+    try:
+        arguments = json.loads(arguments)
+    except json.JSONDecodeError as exc:
+        return f"<chess_error>{exc}</chess_error>"
+
+    if not isinstance(arguments, dict):
+        return "<chess_error>play_move requires a JSON object.</chess_error>"
+    if set(arguments) != {"fen", "move"}:
+        return "<chess_error>play_move requires exactly two field: fen and move.</chess_error>"
+
+    if "fen" not in arguments:
+        return "<chess_error>play_move requires a fen field.</chess_error>"
+    if "move" not in arguments:
+        return "<chess_error>play_move requires a move field.</chess_error>"
+
+    move = arguments["move"]
+    if not isinstance(move, str):
+        return "<chess_error>play_move requires exactly one string field: move.</chess_error>"
+
+    fen = arguments["fen"]
+    if not isinstance(fen, str):
+        return "<chess_error>play_move requires exactly one string field: fen.</chess_error>"
+
+    try:
+        response = _request_state(
+            client, "POST", "/api/simulate", json={"fen": fen, "move": move}
+        )
+    except ValueError as exc:
+        return f"<chess_error>{exc}</chess_error>"
+
+    return json.dumps(response, ensure_ascii=False)
 
 
 def _play_move(client: httpx.Client, arguments: str) -> str:
@@ -67,7 +101,31 @@ def _play_move(client: httpx.Client, arguments: str) -> str:
     # for the agent to address. Cover malformed JSON arguments, arguments
     # that are not an object, a missing or non-string fen, a non-string move,
     # a position or move the server rejects, and a transport failure.
-    raise NotImplementedError
+    # raise NotImplementedError
+    try:
+        arguments = json.loads(arguments)
+    except json.JSONDecodeError as exc:
+        return f"<chess_error>{exc}</chess_error>"
+
+    if not isinstance(arguments, dict):
+        return "<chess_error>play_move requires a JSON object.</chess_error>"
+    if set(arguments) != {"move"}:
+        return "<chess_error>play_move requires exactly one field: move.</chess_error>"
+    if "move" not in arguments:
+        return "<chess_error>play_move requires a move field.</chess_error>"
+
+    move = arguments["move"]
+    if not isinstance(move, str):
+        return "<chess_error>play_move requires exactly one string field: move.</chess_error>"
+
+    try:
+        response = _request_state(
+            client, "POST", "/api/move", json={"move": move}
+        )
+    except ValueError as exc:
+        return f"<chess_error>{exc}</chess_error>"
+
+    return json.dumps(response, ensure_ascii=False)
 
 
 def _run_python(env: Any, port: int, arguments: str) -> str:
@@ -95,7 +153,38 @@ def _run_python(env: Any, port: int, arguments: str) -> str:
     #
     # Return <chess_error>{message}</chess_error> if there are issues like type
     # mismatches or parsing failures.
-    raise NotImplementedError
+    # raise NotImplementedError
+
+    try:
+        arguments = json.loads(arguments)
+    except json.JSONDecodeError as exc:
+        return f"<chess_error>{exc}</chess_error>"
+
+    if not isinstance(arguments, dict):
+        return "<chess_error>run_python requires a JSON object.</chess_error>"
+    if set(arguments) != {"code"}:
+        return "<chess_error>run_python requires exactly one field: code.</chess_error>"
+    if "code" not in arguments:
+        return "<chess_error>run_python requires a code field.</chess_error>"
+
+    code = arguments["code"]
+    if not isinstance(code, str):
+        return "<chess_error>run_python requires exactly one string field: code.</chess_error>"
+
+    code = base64.b64encode(code.encode("utf-8")).decode("utf-8")
+
+    try:
+        response = env.execute(
+            ["python", "/opt/assignment/sandbox_python.py", str(port), code],
+            shell=False,
+        )
+    except subprocess.CalledProcessError as exc:
+        return f"<chess_error>{exc.stderr}</chess_error>"
+
+    if response["returncode"] != 0:
+        return f"<chess_error>{response['exception_info']}</chess_error>"
+
+    return response["stdout"]
 
 
 def _invoke_skill(skills: dict[str, dict[str, str]], arguments: str) -> str:
@@ -103,11 +192,36 @@ def _invoke_skill(skills: dict[str, dict[str, str]], arguments: str) -> str:
     # TODO(3.5): parse the arguments and return the named skill's content.
     # Return <chess_error>{message}</chess_error> if there are issues like type
     # mismatches or parsing failures.
-    raise NotImplementedError
+    # raise NotImplementedError
+    try:
+        arguments = json.loads(arguments)
+    except json.JSONDecodeError as exc:
+        return f"<chess_error>{exc}</chess_error>"
+
+    if not isinstance(arguments, dict):
+        return (
+            "<chess_error>invoke_skill requires a JSON object.</chess_error>"
+        )
+    if set(arguments) != {"name"}:
+        return "<chess_error>invoke_skill requires exactly one field: name.</chess_error>"
+    if "name" not in arguments:
+        return "<chess_error>invoke_skill requires a name field.</chess_error>"
+
+    skill_name = arguments["name"]
+    if not isinstance(skill_name, str):
+        return "<chess_error>invoke_skill requires exactly one string field: name.</chess_error>"
+
+    skill = skills.get(skill_name)
+    if not skill:
+        return f"<chess_error>Unknown skill: {skill_name}.</chess_error>"
+
+    return skill["content"]
 
 
 def _game_state(client: httpx.Client, reset: bool = False) -> dict:
     """Read the live game, or start a new one and read the opening position."""
 
-    method, endpoint = ("POST", "/api/reset") if reset else ("GET", "/api/state")
+    method, endpoint = (
+        ("POST", "/api/reset") if reset else ("GET", "/api/state")
+    )
     return _request_state(client, method, endpoint)
