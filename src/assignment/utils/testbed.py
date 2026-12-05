@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import shutil
 import subprocess
 import sys
@@ -11,6 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from assignment.env import Environment
+from assignment.sandbox_runtime import SandboxRuntime, runtime_tools
 from assignment.task import Task
 from assignment.utils.image import is_ignored, verify_source
 
@@ -47,6 +47,7 @@ class LocalTestbed:
             verify_source(task, strict=strict)
         elif (instance.repo, instance.version) != ("django/django", "4.1"):
             raise ValueError("Local SWE-bench setup currently supports Django 4.1 only.")
+        runtime_tools()
 
         self._temporary = TemporaryDirectory(prefix="assignment-")
         self.root = Path(self._temporary.name).resolve()
@@ -55,6 +56,7 @@ class LocalTestbed:
         self.runner = self.root / "assignment"
         self.tmp = self.root / "tmp"
         self.environment: Environment | None = None
+        self.sandbox_runtime: SandboxRuntime | None = None
         try:
             if task is not None:
                 logger.info("Cloning local source at %s", task.base_commit[:12])
@@ -101,18 +103,23 @@ class LocalTestbed:
                 package / "chess_server.py",
                 package / "agent" / "chess_tools.py",
                 package / "sandbox_python.py",
+                package / "sandbox_entry.py",
             ):
                 shutil.copy2(source, self.runner / source.name)
+            child_env = {
+                "VIRTUAL_ENV": str(self.venv),
+                "PYTHONPATH": str(self.repo / "src") if task else str(self.repo),
+                "PYTHONUNBUFFERED": "1",
+            }
+            self.sandbox_runtime = SandboxRuntime(
+                self.root, self.repo, self.venv, self.runner, self.tmp, child_env,
+            )
+            self.sandbox_runtime.probe()
             self.environment = Environment(
                 cwd=self.repo,
                 runtime_timeout=runtime_timeout,
-                env={
-                    "PATH": f"{self.venv / 'bin'}:{os.environ.get('PATH', '')}",
-                    "VIRTUAL_ENV": str(self.venv),
-                    "TMPDIR": str(self.tmp),
-                    "PYTHONPATH": str(self.repo / "src") if task else str(self.repo),
-                    "PYTHONUNBUFFERED": "1",
-                },
+                env=self.sandbox_runtime.child_env,
+                sandbox=self.sandbox_runtime.tools,
                 path_aliases={
                     "/testbed": self.repo,
                     "/opt/assignment": self.runner,
@@ -126,6 +133,8 @@ class LocalTestbed:
     def close(self) -> None:
         if self.environment is not None:
             self.environment.stop()
+        if self.sandbox_runtime is not None:
+            self.sandbox_runtime.close()
         self._temporary.cleanup()
 
     def __enter__(self) -> Environment:

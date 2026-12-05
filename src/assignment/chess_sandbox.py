@@ -75,6 +75,7 @@ class ChessSandbox(Environment):
         self._client: httpx.Client | None = None
         self._lifetime: threading.Timer | None = None
         self._server: subprocess.Popen | None = None
+        self._server_environment: Environment | None = None
         self._server_log = None
         self._shutdown_lock = threading.RLock()
         self._testbed = LocalTestbed(
@@ -83,15 +84,26 @@ class ChessSandbox(Environment):
         try:
             environment = self._testbed.environment
             assert environment is not None
+            runtime = self._testbed.sandbox_runtime
+            assert runtime is not None
             super().__init__(
                 cwd=environment.cwd,
                 runtime_timeout=runtime_timeout,
                 env=environment.env_defaults,
                 path_aliases=environment.path_aliases,
+                sandbox=runtime.profile("chess", chess_port=port),
             )
             if patch is not None:
                 self._apply_patch(patch)
             self.server_url = self.tunnel_url(port).rstrip("/")
+            # Only this host-selected process gets local bind permission.
+            # Model commands retain the profile with proxy-only chess access.
+            self._server_environment = Environment(
+                cwd=environment.cwd,
+                env=environment.env_defaults,
+                path_aliases=environment.path_aliases,
+                sandbox=runtime.profile("server", server=True),
+            )
             self._start_server(server_timeout)
             self._client = httpx.Client(base_url=self.server_url, timeout=30, trust_env=False)
             self._lifetime = threading.Timer(deployment_timeout, self.stop)
@@ -119,7 +131,8 @@ class ChessSandbox(Environment):
 
     def _start_server(self, timeout: float) -> None:
         self._server_log = self.local_path(SERVER_LOG).open("w")
-        self._server = self.start_process(
+        assert self._server_environment is not None
+        self._server = self._server_environment.start_process(
             [
                 "python", "/opt/assignment/chess_server.py",
                 "--host", "127.0.0.1", "--port", str(self.port),
@@ -206,6 +219,8 @@ class ChessSandbox(Environment):
                 self._client.close()
                 self._client = None
             super().stop(timeout=timeout)
+            if self._server_environment is not None:
+                self._server_environment.stop(timeout=timeout)
             if self._server_log is not None:
                 self._server_log.close()
                 self._server_log = None

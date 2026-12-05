@@ -1,4 +1,4 @@
-.PHONY: setup doctor verify-sources test test-local check-part1 check-swebench \
+.PHONY: setup setup-sandbox doctor verify-sources test test-local test-sandbox check-part1 check-swebench \
 	run-code-agent run-swebench-agent run-chess-agent \
 	run-obs-experiment-no-legal-moves run-obs-experiment-legal-moves \
 	run-obs-deepseek-no-legal run-obs-deepseek-legal \
@@ -30,10 +30,13 @@ OBS_LEGAL_TRAJECTORY ?= artifacts/part3-legal-moves-$(MODEL_TAG).json
 OBS_NO_LEGAL_RESULT ?= artifacts/part3-no-legal-moves-$(MODEL_TAG)-result.json
 OBS_LEGAL_RESULT ?= artifacts/part3-legal-moves-$(MODEL_TAG)-result.json
 
-setup:
+setup: setup-sandbox
 	uv sync
 	git submodule update --init
 	$(MAKE) verify-sources
+
+setup-sandbox:
+	npm ci --prefix tools/sandbox --no-audit --no-fund
 
 doctor:
 	uv run assignment-doctor
@@ -50,6 +53,10 @@ test:
 test-local:
 	uv run python scripts/check_local.py
 	uv run pytest tests/test_env.py tests/test_infrastructure.py tests/test_chess_sandbox.py
+	$(MAKE) test-sandbox
+
+test-sandbox:
+	uv run python scripts/check_sandbox.py
 
 # Apply the student's generated patch to a fresh testbed and run the public
 # Part 1 regression test plus the existing chess-app suite.

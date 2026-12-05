@@ -11,14 +11,17 @@ import signal
 import subprocess
 import threading
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from assignment.sandbox_runtime import SandboxProfile
 
 
 class Environment:
     """Run fresh bash subprocesses with a shared working directory.
 
-    This runs with the current user's permissions. Temporary checkouts separate
-    task files from the source tree, but do not provide OS-level isolation.
+    LocalTestbed supplies an srt profile to restrict the entire process tree.
+    A bare Environment is a low-level, unsandboxed host runner for local checks.
     """
 
     def __init__(
@@ -27,6 +30,7 @@ class Environment:
         runtime_timeout: float = 600,
         env: dict[str, str] | None = None,
         path_aliases: dict[str, str | Path] | None = None,
+        sandbox: SandboxProfile | None = None,
     ):
         self.path_aliases = {
             alias: str(Path(target).resolve())
@@ -37,6 +41,7 @@ class Environment:
             raise FileNotFoundError(self.cwd)
         self.runtime_timeout = runtime_timeout
         self.env_defaults = dict(env or {})
+        self.sandbox = sandbox
         self._stopped = False
         self._processes: set[subprocess.Popen] = set()
         self._lock = threading.RLock()
@@ -69,7 +74,7 @@ class Environment:
             for alias in sorted(self.path_aliases, key=len, reverse=True)
         )
         return re.sub(
-            f"({pattern})(?=/|[^a-zA-Z0-9_.-]|$)",
+            f"(?<![a-zA-Z0-9_./-])({pattern})(?=/|[^a-zA-Z0-9_.-]|$)",
             lambda match: self.path_aliases[match.group(1)],
             command,
         )
@@ -102,12 +107,20 @@ class Environment:
                 raise RuntimeError(
                     "The local environment is no longer running."
                 )
+            working_dir = self.local_path(cwd or self.cwd)
+            if self.sandbox is not None:
+                command, process_env = self.sandbox.launch(
+                    command, shell=shell, cwd=working_dir, env=env,
+                )
+                shell = False
+            else:
+                process_env = {**os.environ, **self.env_defaults, **(env or {})}
             process = subprocess.Popen(
                 command,
                 shell=shell,
                 executable="/bin/bash" if shell else None,
-                cwd=self.local_path(cwd or self.cwd),
-                env={**os.environ, **self.env_defaults, **(env or {})},
+                cwd=working_dir,
+                env=process_env,
                 stdin=subprocess.DEVNULL,
                 stdout=stdout,
                 stderr=stderr,

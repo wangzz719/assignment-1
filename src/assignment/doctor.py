@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 import httpx
 from dotenv import load_dotenv
 
+from assignment.sandbox_runtime import SRT_VERSION, runtime_tools
 from assignment.task import Task
 from assignment.utils.image import SourceMismatch, verify_source
 
@@ -49,6 +50,12 @@ def main() -> int:
             print(f"[ok] local tool: {tool}")
         else:
             failures.append(f"Missing local tool: {tool}")
+
+    try:
+        runtime_tools()
+        print(f"[ok] sandbox: srt {SRT_VERSION}, node, rg and sandbox-exec")
+    except (OSError, ValueError, RuntimeError) as exc:
+        failures.append(str(exc))
 
     api_key = _configured("OPENAI_API_KEY")
     base_url = _configured("OPENAI_BASE_URL")
