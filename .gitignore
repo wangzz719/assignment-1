@@ -10,3 +10,8 @@ data/*
 !data/README.md
 !data/.gitkeep
 .env
+
+.DS_Store
+node_modules/
+.ruff_cache/
+artifacts/srt-*.log

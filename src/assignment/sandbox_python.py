@@ -13,12 +13,14 @@ import json
 import sys
 import traceback
 from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 
 import httpx
 
-sys.path.insert(0, "/opt/assignment")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from chess_tools import _play_move, _simulate_move  # noqa: E402
+
 
 def build_tools(client: httpx.Client) -> dict:
     """Expose the registered tools under the names the model was taught."""

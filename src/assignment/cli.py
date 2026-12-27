@@ -12,10 +12,9 @@ from assignment.agent import (
     CodeAgent,
 )
 from assignment.chess_sandbox import ChessSandbox
+from assignment.eval.instances import load as load_instance
 from assignment.task import Task
-from assignment.env import Environment
-from assignment.utils.image import build_testbed_image
-from assignment.eval.instances import available, load as load_instance
+from assignment.utils.testbed import LocalTestbed
 
 DEFAULT_TASK = Path("tasks/chess-terminal-move")
 
@@ -98,10 +97,7 @@ def run_code_agent() -> None:
     model = _model(args.model)
 
     submitted_patch = ""
-    with Environment(
-        image=build_testbed_image(task),
-        cwd="/testbed",
-    ) as environment:
+    with LocalTestbed(task) as environment:
         agent = CodeAgent(
             task=task.problem_statement,
             environment=environment,
@@ -129,7 +125,7 @@ def run_code_agent() -> None:
 
 
 def run_swebench_agent() -> None:
-    """Launch the CodeAgent on a SWE-bench instance in its published image."""
+    """Launch the CodeAgent on a vendored SWE-bench instance locally."""
 
     parser = argparse.ArgumentParser(description=run_swebench_agent.__doc__)
     parser.add_argument("instance_id")
@@ -144,15 +140,10 @@ def run_swebench_agent() -> None:
     print(
         f"Instance: {instance.instance_id} ({instance.repo} @ {instance.base_commit[:12]})"
     )
-    print(f"Image: {instance.image}", flush=True)
+    print("Runtime: local checkout and virtualenv", flush=True)
 
     submitted_patch = ""
-    # SWE-bench images install the repository into a conda env named `testbed`
-    # but never activate it, so without this `python` is conda's base env and
-    # the repository's own dependencies are missing.
-    with Environment(
-        image=instance.image, cwd="/testbed", conda_env="testbed"
-    ) as environment:
+    with LocalTestbed(instance=instance) as environment:
         agent = CodeAgent(
             task=instance.problem_statement,
             environment=environment,
@@ -225,6 +216,7 @@ def run_chess_agent() -> None:
             compaction_keep_recent_steps=args.compaction_keep_recent_steps,
             compaction_max_tokens=args.compaction_max_tokens,
             programmatic_tools=args.programmatic_tools,
+            python_sandbox_port=sandbox.port,
             include_legal_moves=not args.omit_legal_moves,
         )
         agent.run()

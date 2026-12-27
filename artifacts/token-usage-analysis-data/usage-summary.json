@@ -1,0 +1,183 @@
+{
+  "baseline": {
+    "path": "artifacts/django__django-15368-baseline-trajectory.json",
+    "bytes": 866660,
+    "sha256": "6fbad58bd4a39177484c9c2d05451cf1c7f999afb9f2292c6befde414cac7fbf",
+    "file_modified_beijing": "2026-12-03T17:31:32+08:00",
+    "models": [
+      "deepseek-v4-1-flash-261017"
+    ],
+    "actions": {
+      "requests": 18,
+      "prompt_tokens": 203083,
+      "prompt_tokens_coverage": 18,
+      "completion_tokens": 3341,
+      "completion_tokens_coverage": 18,
+      "total_tokens": 206424,
+      "total_tokens_coverage": 18,
+      "cached_tokens": 184192,
+      "cached_tokens_coverage": 18,
+      "reasoning_tokens": 1334,
+      "reasoning_tokens_coverage": 18,
+      "uncached_prompt_tokens": 18891,
+      "cache_hit_percent": 90.69789199489864,
+      "mean_prompt_tokens": 11282.388888888889,
+      "median_prompt_tokens": 11666.0,
+      "min_prompt_tokens": 1474,
+      "max_prompt_tokens": 19364,
+      "first_prompt_tokens": 1474,
+      "last_prompt_tokens": 19364
+    },
+    "summaries": {
+      "requests": 0,
+      "prompt_tokens": 0,
+      "prompt_tokens_coverage": 0,
+      "completion_tokens": 0,
+      "completion_tokens_coverage": 0,
+      "total_tokens": 0,
+      "total_tokens_coverage": 0,
+      "cached_tokens": 0,
+      "cached_tokens_coverage": 0,
+      "reasoning_tokens": 0,
+      "reasoning_tokens_coverage": 0,
+      "uncached_prompt_tokens": 0,
+      "cache_hit_percent": 0,
+      "mean_prompt_tokens": 0,
+      "median_prompt_tokens": 0,
+      "min_prompt_tokens": 0,
+      "max_prompt_tokens": 0,
+      "first_prompt_tokens": 0,
+      "last_prompt_tokens": 0
+    },
+    "all": {
+      "requests": 18,
+      "prompt_tokens": 203083,
+      "prompt_tokens_coverage": 18,
+      "completion_tokens": 3341,
+      "completion_tokens_coverage": 18,
+      "total_tokens": 206424,
+      "total_tokens_coverage": 18,
+      "cached_tokens": 184192,
+      "cached_tokens_coverage": 18,
+      "reasoning_tokens": 1334,
+      "reasoning_tokens_coverage": 18,
+      "uncached_prompt_tokens": 18891,
+      "cache_hit_percent": 90.69789199489864,
+      "mean_prompt_tokens": 11282.388888888889,
+      "median_prompt_tokens": 11666.0,
+      "min_prompt_tokens": 1474,
+      "max_prompt_tokens": 19364,
+      "first_prompt_tokens": 1474,
+      "last_prompt_tokens": 19364
+    },
+    "text_only_responses": 0,
+    "last_response_tool_names": [
+      "send_message"
+    ],
+    "tool_call_counts": {
+      "execute": 18,
+      "invoke_skill": 1,
+      "send_message": 1
+    },
+    "repeated_execute_command_occurrences": 0,
+    "response_id_overlap": 0,
+    "compaction_estimates": {
+      "events": 0,
+      "reduced_events": 0,
+      "non_reduced_events": 0,
+      "mean_reduction_percent": null,
+      "median_reduction_percent": null
+    }
+  },
+  "compacted": {
+    "path": "artifacts/django__django-15368-trajectory.json",
+    "bytes": 823996,
+    "sha256": "7a2f52b006a0e7cd1048dadb80e1f2527a1fbdb60c2eaa6e6ae5c2076a840a98",
+    "file_modified_beijing": "2026-12-03T17:33:06+08:00",
+    "models": [
+      "deepseek-v4-1-flash-261017"
+    ],
+    "actions": {
+      "requests": 34,
+      "prompt_tokens": 136737,
+      "prompt_tokens_coverage": 34,
+      "completion_tokens": 6354,
+      "completion_tokens_coverage": 34,
+      "total_tokens": 143091,
+      "total_tokens_coverage": 34,
+      "cached_tokens": 104320,
+      "cached_tokens_coverage": 34,
+      "reasoning_tokens": 2180,
+      "reasoning_tokens_coverage": 34,
+      "uncached_prompt_tokens": 32417,
+      "cache_hit_percent": 76.29244461996387,
+      "mean_prompt_tokens": 4021.676470588235,
+      "median_prompt_tokens": 4151.5,
+      "min_prompt_tokens": 1474,
+      "max_prompt_tokens": 5886,
+      "first_prompt_tokens": 1474,
+      "last_prompt_tokens": 5886
+    },
+    "summaries": {
+      "requests": 7,
+      "prompt_tokens": 26400,
+      "prompt_tokens_coverage": 7,
+      "completion_tokens": 1614,
+      "completion_tokens_coverage": 7,
+      "total_tokens": 28014,
+      "total_tokens_coverage": 7,
+      "cached_tokens": 0,
+      "cached_tokens_coverage": 7,
+      "reasoning_tokens": 616,
+      "reasoning_tokens_coverage": 7,
+      "uncached_prompt_tokens": 26400,
+      "cache_hit_percent": 0.0,
+      "mean_prompt_tokens": 3771.4285714285716,
+      "median_prompt_tokens": 3908,
+      "min_prompt_tokens": 2233,
+      "max_prompt_tokens": 4517,
+      "first_prompt_tokens": 4016,
+      "last_prompt_tokens": 3749
+    },
+    "all": {
+      "requests": 41,
+      "prompt_tokens": 163137,
+      "prompt_tokens_coverage": 41,
+      "completion_tokens": 7968,
+      "completion_tokens_coverage": 41,
+      "total_tokens": 171105,
+      "total_tokens_coverage": 41,
+      "cached_tokens": 104320,
+      "cached_tokens_coverage": 41,
+      "reasoning_tokens": 2796,
+      "reasoning_tokens_coverage": 41,
+      "uncached_prompt_tokens": 58817,
+      "cache_hit_percent": 63.94625376217535,
+      "mean_prompt_tokens": 3978.951219512195,
+      "median_prompt_tokens": 4016,
+      "min_prompt_tokens": 1474,
+      "max_prompt_tokens": 5886,
+      "first_prompt_tokens": 1474,
+      "last_prompt_tokens": 3749
+    },
+    "text_only_responses": 0,
+    "last_response_tool_names": [
+      "send_message"
+    ],
+    "tool_call_counts": {
+      "execute": 33,
+      "invoke_skill": 2,
+      "send_message": 1
+    },
+    "repeated_execute_command_occurrences": 0,
+    "response_id_overlap": 0,
+    "compaction_estimates": {
+      "events": 7,
+      "reduced_events": 7,
+      "non_reduced_events": 0,
+      "mean_reduction_percent": 62.35731770961443,
+      "median_reduction_percent": 63.91603909629867
+    }
+  },
+  "initial_prompts_identical": true
+}
